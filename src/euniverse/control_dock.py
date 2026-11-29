@@ -208,6 +208,11 @@ class ControlDock(QWidget):
         self.lookupPushButton.setToolTip("Look up known objects in the field of view: NED (green circles), "
                                          "SIMBAD (yellow squares) and galaxy-cluster catalogues (cyan diamonds)")
 
+        self.fullscreenPushButton.setIcon(create_fullscreen_icon())
+        self.fullscreenPushButton.setIconSize(QSize(32, 32))
+        self.fullscreenPushButton.setStyleSheet(button_style)
+        self.fullscreenPushButton.clicked.connect(self.on_fullscreen)
+
         self.logScalePushButton.setStyleSheet(button_style)
         self.logScalePushButton.toggled.connect(self.on_log_scale_toggled)
 
@@ -289,6 +294,12 @@ class ControlDock(QWidget):
     def on_load_image(self):
         if self.load_callback:
             self.load_callback()
+
+    def on_fullscreen(self):
+        """Enter full-screen view (left again with Esc)."""
+        mw = self.viewer.main_window if self.viewer else None
+        if mw is not None:
+            mw.enter_fullscreen()
 
     def on_zoom_in(self):
         if self.viewer:

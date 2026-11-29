@@ -53,6 +53,7 @@ What is NOT here
 """
 
 import os
+import math
 import re
 import gc
 import threading
@@ -144,6 +145,7 @@ class ImageViewer(QGraphicsView):
         self.wcs            = None   # WCSConverter for this tile
         self.scale_factor   = 1.0   # Cumulative zoom factor; used by reset_zoom()
         self.is_displaying_preview = False  # True while contrast slider preview crop is shown
+        self.fs_navigator   = None   # FullscreenNavigator overlay (set by MainWindow)
 
         # ---- File / tile identity ----
         self.filepath   = None
@@ -1101,19 +1103,42 @@ class ImageViewer(QGraphicsView):
     # Zoom and viewport navigation
     # ------------------------------------------------------------------
 
-    def zoom_in(self):
-        self.scale_factor *= 1.2
+    @staticmethod
+    def _next_integer_zoom(m: float, zoom_in: bool) -> float:
+        """
+        Next "integer" magnification from m in the given direction.
+
+        Magnifications >= 1 step through 1x, 2x, 3x, ...; magnifications < 1
+        step through reciprocal integers 1/2, 1/3, ... (integer demagnification).
+        A non-integer m (e.g. after wheel zooming) snaps to the next integer
+        in the requested direction rather than moving by a full step.
+        """
+        eps = 1e-6
+        if zoom_in:
+            if m >= 1.0 - eps:
+                return float(math.floor(m + eps) + 1)
+            n = max(math.ceil(1.0 / m - eps) - 1, 1)     # demagnification
+            return 1.0 / n
+        if m > 1.0 + eps:
+            return float(max(math.ceil(m - eps) - 1, 1))
+        return 1.0 / (math.floor(1.0 / m + eps) + 1)
+
+    def _zoom_to(self, target: float):
+        """Zoom about the viewport centre to an absolute magnification."""
+        ratio = target / self.scale_factor
         self.setTransformationAnchor(QGraphicsView.AnchorViewCenter)
-        self.scale(1.2, 1.2)
+        self.scale(ratio, ratio)
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+        self.scale_factor = target
         self.refresh_preview()
 
+    def zoom_in(self):
+        """Zoom-in button: step to the next integer magnification."""
+        self._zoom_to(self._next_integer_zoom(self.scale_factor, True))
+
     def zoom_out(self):
-        self.scale_factor /= 1.2
-        self.setTransformationAnchor(QGraphicsView.AnchorViewCenter)
-        self.scale(1 / 1.2, 1 / 1.2)
-        self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
-        self.refresh_preview()
+        """Zoom-out button: step to the previous integer magnification."""
+        self._zoom_to(self._next_integer_zoom(self.scale_factor, False))
 
     def reset_zoom(self):
         """Return to 1:1 pixel mapping."""
@@ -1144,6 +1169,8 @@ class ImageViewer(QGraphicsView):
         """Ask the dock to redraw the navigator thumbnail."""
         if self.control_dock and self.last_pixmap:
             self.control_dock.update_preview(self.last_pixmap)
+        if self.fs_navigator is not None:
+            self.fs_navigator.sync()
 
     def get_current_view_center(self) -> QPointF:
         """Return the scene point currently at the physical viewport centre."""

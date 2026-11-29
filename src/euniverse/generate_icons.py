@@ -338,3 +338,34 @@ def create_lasso_icon():
     painter.drawPath(path)
     painter.end()
     return QIcon(pixmap)
+
+
+def create_fullscreen_icon():
+    """
+    32x32 "enter full screen" icon: a small window with a title bar and four
+    arrows at the corners pointing outwards (as in Gwenview).
+    """
+    pixmap = QPixmap(32, 32)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    dark = QColor(60, 60, 60)
+
+    # Window with title bar
+    painter.setPen(QPen(dark, 1.6))
+    painter.setBrush(QBrush(QColor(235, 245, 255)))
+    painter.drawRect(QRectF(10, 10, 12, 12))
+    painter.setBrush(QBrush(dark))
+    painter.drawRect(QRectF(10, 10, 12, 3))
+
+    # Four corner arrows: diagonal shaft plus an L-shaped head in each corner
+    painter.setPen(QPen(dark, 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    painter.setBrush(Qt.NoBrush)
+    for sx, sy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+        cx, cy = 16 + sx * 13, 16 + sy * 13          # arrow tip
+        painter.drawLine(int(16 + sx * 8), int(16 + sy * 8), cx, cy)
+        painter.drawLine(cx, cy, cx - sx * 5, cy)
+        painter.drawLine(cx, cy, cx, cy - sy * 5)
+
+    painter.end()
+    return QIcon(pixmap)

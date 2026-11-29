@@ -32,11 +32,14 @@ import argparse
 from pathlib import Path
 from importlib.metadata import version, PackageNotFoundError
 
-from PyQt5.QtWidgets import QApplication, QMainWindow, QDockWidget, QWidget, QMessageBox
+from PyQt5.QtWidgets import (QApplication, QMainWindow, QDockWidget, QWidget,
+                             QMessageBox, QShortcut, QGraphicsView)
+from PyQt5.QtGui import QKeySequence
 from PyQt5.QtCore import Qt, QTimer
 
 from .image_viewer import ImageViewer
 from .control_dock import ControlDock
+from .fullscreen_navigator import FullscreenNavigator
 
 # Set up basic logging to terminal
 logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
@@ -96,7 +99,15 @@ class MainWindow(QMainWindow):
         
         # Setup Control Dock
         self._setup_control_panel()
-        
+
+        # Full-screen mode: mini-navigator overlay, left again with Esc
+        self.fs_navigator = FullscreenNavigator(self.viewer)
+        self.viewer.fs_navigator = self.fs_navigator
+        self._fs_state = None
+        self._esc_shortcut = QShortcut(QKeySequence(Qt.Key_Escape), self)
+        self._esc_shortcut.setEnabled(False)          # only active in full screen
+        self._esc_shortcut.activated.connect(self.exit_fullscreen)
+
     def _setup_control_panel(self):
         """Internal helper to isolate docking logic."""
         self.control_widget = ControlDock(self.viewer)
@@ -109,6 +120,47 @@ class MainWindow(QMainWindow):
         
         self.addDockWidget(Qt.LeftDockWidgetArea, self.control_dock)
         self.viewer.set_control_dock(self.control_widget)
+
+    def enter_fullscreen(self):
+        """Hide dock, status bar and scrollbars; show the fading navigator."""
+        if self.isFullScreen():
+            return
+        v = self.viewer
+        self._fs_state = {
+            "maximized":  self.isMaximized(),
+            "dock":       self.control_dock.isVisible(),
+            "status":     self.statusBar().isVisible(),
+            "hbar":       v.horizontalScrollBarPolicy(),
+            "vbar":       v.verticalScrollBarPolicy(),
+        }
+        # Keep the view centred on the same spot while the viewport grows/shrinks
+        v.setResizeAnchor(QGraphicsView.AnchorViewCenter)
+        self.control_dock.hide()
+        self.statusBar().hide()
+        v.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        v.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.showFullScreen()
+        self._esc_shortcut.setEnabled(True)
+        self.fs_navigator.activate()
+        QTimer.singleShot(500, self._restore_resize_anchor)
+
+    def exit_fullscreen(self):
+        if not self.isFullScreen() or self._fs_state is None:
+            return
+        st, v = self._fs_state, self.viewer
+        self._esc_shortcut.setEnabled(False)
+        self.fs_navigator.deactivate()
+        v.setResizeAnchor(QGraphicsView.AnchorViewCenter)
+        v.setHorizontalScrollBarPolicy(st["hbar"])
+        v.setVerticalScrollBarPolicy(st["vbar"])
+        self.statusBar().setVisible(st["status"])
+        self.control_dock.setVisible(st["dock"])
+        self.showMaximized() if st["maximized"] else self.showNormal()
+        self._fs_state = None
+        QTimer.singleShot(500, self._restore_resize_anchor)
+
+    def _restore_resize_anchor(self):
+        self.viewer.setResizeAnchor(QGraphicsView.AnchorUnderMouse)
 
     def critical_error(self, message):
         """Graceful crash reporting."""

@@ -159,8 +159,8 @@ NED_TYPES = {
 # ACT-DR5 MCMF, redMaPPer DR8, GMBCG, maxBCG, RCS (tables 5 and 6), WHL.
 # SPT-ECS and Abell are from memory.  Set EUNIVERSE_NO_CLUSTERS=1 to switch the
 # cluster look-up off.
-VIZIER_TAP_URLS = ["https://tapvizier.cds.unistra.fr/TAPVizieR/tap/sync",
-                   "https://vizier.cfa.harvard.edu/TAPVizieR/tap/sync"]
+# CDS is the only TAPVizieR server: the CfA mirror answers 404 for this path.
+VIZIER_TAP_URLS = ["https://tapvizier.cds.unistra.fr/TAPVizieR/tap/sync"]
 VIZIER_CATALOG_URL = "https://vizier.cds.unistra.fr/viz-bin/VizieR-2?-source="
 CLUSTER_TIMEOUT = 60       # seconds per socket operation
 CLUSTER_MAXREC  = 5000     # per table; a field holds far fewer clusters
