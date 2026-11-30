@@ -61,6 +61,7 @@ from datetime import datetime
 import csv
 from astropy.coordinates import SkyCoord
 import astropy.units as u
+import math
 import numpy as np
 
 from .generate_icons import *
@@ -87,6 +88,55 @@ class CustomSlider(QSlider):
         super().mouseReleaseEvent(event)
         if self.released_callback:
             self.released_callback()
+
+# Above this many pixels on the long side, the dock thumbnail is built by
+# sparse sampling instead of Qt's smooth scaling of the whole frame (which is
+# O(pixels): seconds, and gigabytes of copies, for a 10 GB tile).
+FAST_THUMB_MIN_SIDE = 8000
+FAST_THUMB_SAMPLES  = 8        # samples per cell side (8 -> 64 per output pixel)
+
+
+def fast_thumbnail(qimage: QImage, box: QSize, samples: int = FAST_THUMB_SAMPLES):
+    """
+    Thumbnail of a huge uint8 QImage (RGB888 or Grayscale8), fitting in *box*
+    with the aspect ratio kept, or None if the format is not supported.
+
+    The cost is independent of the image size: the image is cut into cells of
+    f x f pixels (f ~ image side / thumbnail side) and each output pixel is the
+    mean of samples x samples pixels spread evenly over its cell, read through
+    strided views of the QImage's own buffer (no copy of the source).
+    """
+    fmt = qimage.format()
+    if fmt == QImage.Format_RGB888:
+        c, out_fmt = 3, QImage.Format_RGB888
+    elif fmt == QImage.Format_Grayscale8:
+        c, out_fmt = 1, QImage.Format_Grayscale8
+    else:
+        return None
+    w, h = qimage.width(), qimage.height()
+    stride = qimage.bytesPerLine()
+    ptr = qimage.constBits()
+    ptr.setsize(h * stride)              # not byteCount(): that is an int and overflows past 2 GB
+    buf = np.frombuffer(ptr, dtype=np.uint8).reshape(h, stride)[:, :w * c].reshape(h, w, c)
+
+    final = QSize(w, h).scaled(box, Qt.KeepAspectRatio)         # same fit as QPixmap.scaled()
+    f = max(1, math.ceil(max(w / box.width(), h / box.height())))   # cell size in source pixels
+    n, m = max(1, h // f), max(1, w // f)
+    b    = max(1, min(samples, f))
+    step = max(1, f // b)
+    off  = max(0, (f - ((b - 1) * step + 1)) // 2)               # centre the sample grid in the cell
+
+    acc = np.zeros((n, m, c), dtype=np.uint32)
+    for dy in range(b):
+        y0 = off + dy * step
+        for dx in range(b):
+            x0 = off + dx * step
+            acc += buf[y0:y0 + n * f:f, x0:x0 + m * f:f]
+    small = (acc // (b * b)).astype(np.uint8)
+
+    qi = QImage(small.data, m, n, m * c, out_fmt).copy()        # detach from `small`
+    return QPixmap.fromImage(qi.scaled(final, Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
+
 
 class ControlDock(QWidget):
     def __init__(self, viewer):
@@ -648,11 +698,20 @@ class ControlDock(QWidget):
         key = (pixmap.cacheKey(), self.preview_label.width(), self.preview_label.height())
         cached = getattr(self, "_thumb_cache", None)
         if cached is None or cached[0] != key:
-            thumb = pixmap.scaled(
-                self.preview_label.size(),
-                Qt.KeepAspectRatio,
-                Qt.SmoothTransformation
-            )
+            thumb = None
+            v = self.viewer
+            # Huge frame: sample the viewer's 8-bit render (the source of
+            # last_pixmap) instead of rescaling the whole pixmap.
+            if (v is not None and pixmap is v.last_pixmap and v.qimage is not None
+                    and max(pixmap.width(), pixmap.height()) > FAST_THUMB_MIN_SIDE
+                    and (v.qimage.width(), v.qimage.height()) == (pixmap.width(), pixmap.height())):
+                thumb = fast_thumbnail(v.qimage, self.preview_label.size())
+            if thumb is None:
+                thumb = pixmap.scaled(
+                    self.preview_label.size(),
+                    Qt.KeepAspectRatio,
+                    Qt.SmoothTransformation
+                )
             self._thumb_cache = cached = (key, thumb)
         scaled_pixmap = cached[1].copy()
         painter = QPainter(scaled_pixmap)

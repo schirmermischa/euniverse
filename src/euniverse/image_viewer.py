@@ -58,9 +58,9 @@ import re
 import gc
 import threading
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
-from PIL import Image
 from astropy.coordinates import SkyCoord
 import astropy.units as u
 
@@ -427,22 +427,15 @@ class ImageViewer(QGraphicsView):
                     self.control_dock.set_wcs_available(False)
 
             h, w = image.shape[:2]
-            diagnostics.mark("on_image_loaded: WCS done; building the navigator thumbnail")
+            diagnostics.mark("on_image_loaded: WCS done; applying contrast")
 
-            # Build a downscaled navigator thumbnail (longest axis ≤ 1000 px)
-            scale = min(1000 / max(h, w), 1.0)
-            new_h, new_w = int(h * scale), int(w * scale)
-            if image.ndim == 3:
-                self.update_status("Building navigator thumbnail …")
-                img8    = (image >> 8).astype(np.uint8) if image.dtype == np.uint16 else image.astype(np.uint8)
-                pil_img = Image.fromarray(img8).resize((new_w, new_h), Image.LANCZOS)
-                self.preview_image = np.array(pil_img)
-            else:
-                from scipy.ndimage import zoom as scipy_zoom
-                self.preview_image = scipy_zoom(image, scale, order=1)
+            # (No separate downscaled thumbnail is built here: the dock
+            # navigator is fed from last_pixmap, and self.preview_image is
+            # refreshed by get_visible_qimage_pixmap() below.  A Lanczos
+            # resize of the full-size array froze the GUI for tens of
+            # seconds on a 10 GB tile.)
 
             # Apply default full-range contrast and show the image
-            diagnostics.mark("on_image_loaded: thumbnail done; applying contrast")
             self.update_status("Applying contrast …")
             self.control_dock.max_slider.setValue(65535)
             self.apply_contrast(0, 65535)
@@ -1017,6 +1010,28 @@ class ImageViewer(QGraphicsView):
         """
         self._show_current_pixmap()
 
+    @staticmethod
+    def _apply_lut_banded(lut: np.ndarray, img: np.ndarray) -> np.ndarray:
+        """
+        lut[img], but written into a preallocated uint8 array in row bands
+        spread over a thread pool (numpy's take releases the GIL). Avoids the
+        single-threaded full-frame temporary of a plain ``lut[img]``.
+        Small images take the plain path.
+        """
+        if img.nbytes < 64 * 2**20 or img.ndim < 2:
+            return lut[img]
+        out = np.empty(img.shape, dtype=lut.dtype)
+        rows = img.shape[0]
+        band = 256
+        nthreads = max(1, min(os.cpu_count() or 1, 16))
+
+        def job(i):
+            out[i:i + band] = lut[img[i:i + band]]
+
+        with ThreadPoolExecutor(nthreads) as ex:
+            list(ex.map(job, range(0, rows, band)))
+        return out
+
     def _apply_full_lut(self, lut: np.ndarray):
         """
         Shared body of apply_contrast() / apply_curve_full(): index
@@ -1029,7 +1044,8 @@ class ImageViewer(QGraphicsView):
         Rebuilds sceneRect (the pixel dimensions never change here, but
         keeping this in one place matches the pre-refactor behavior).
         """
-        stretched = lut[self.original_image]   # uint8, same shape as original_image
+        stretched = self._apply_lut_banded(lut, self.original_image)
+        diagnostics.mark("_apply_full_lut: LUT applied")
         h, w      = stretched.shape[:2]
         c         = 3 if stretched.ndim == 3 else 1
         stride    = c * w
@@ -1040,7 +1056,12 @@ class ImageViewer(QGraphicsView):
             self._contrast_buffer.data, w, h, stride,
             QImage.Format_RGB888 if c == 3 else QImage.Format_Grayscale8
         )
-        self.last_pixmap = QPixmap.fromImage(self.qimage)
+        # NoFormatConversion: keep the QImage's own format (RGB888/Gray8)
+        # instead of making a 4 B/px RGB32 copy. For a 42000x42000 tile that
+        # copy cost ~2.7 s and +7 GB; this shares the existing buffer (which
+        # self._contrast_buffer keeps alive).
+        self.last_pixmap = QPixmap.fromImage(self.qimage, Qt.NoFormatConversion)
+        diagnostics.mark("_apply_full_lut: pixmap created")
 
         if self.image_item is None:
             self.image_item = QGraphicsPixmapItem(self.last_pixmap)
