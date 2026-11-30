@@ -64,14 +64,12 @@ import numpy as np
 from astropy.coordinates import SkyCoord
 import astropy.units as u
 
-from PyQt5.QtCore import Qt, QPointF, QRectF, QPoint, pyqtSignal, QObject, QSize, QSizeF
+from PyQt5.QtCore import Qt, QPointF, QRectF, pyqtSignal, QSizeF
 from PyQt5.QtGui import (QPixmap, QImage, QPainter, QPen, QColor, QFont,
                          QCursor, QTransform)
 from PyQt5.QtWidgets import (
-    QGraphicsView, QGraphicsScene, QGraphicsPixmapItem,
-    QFileDialog, QApplication, QMessageBox, QMenu,
-    QGraphicsEllipseItem, QWidget, QListWidget, QPushButton,
-    QVBoxLayout, QHBoxLayout, QLabel, QDialog, QStatusBar,
+    QGraphicsView, QGraphicsScene, QGraphicsPixmapItem, QFileDialog,
+    QApplication, QMessageBox, QMenu, QGraphicsEllipseItem, QStatusBar,
     QGraphicsRectItem, QGraphicsLineItem, QGraphicsItemGroup,
 )
 

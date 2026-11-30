@@ -47,12 +47,9 @@ Design notes
   defined in workers.py, keeping the UI responsive during the POST request.
 """
 
-from PyQt5.QtWidgets import (
-    QApplication, QLabel, QListWidget, QSlider, QWidget, QPushButton,
-    QHBoxLayout, QFrame, QVBoxLayout,
-)
+from PyQt5.QtWidgets import QApplication, QLabel, QListWidget, QSlider, QWidget, QVBoxLayout
 from PyQt5.QtGui import QPixmap, QImage, QPainter, QPen, QColor, QCursor, QIcon
-from PyQt5.QtCore import Qt, QPointF, QRectF, QSize
+from PyQt5.QtCore import Qt, QPointF, QSize
 from PyQt5 import uic
 import os
 import getpass

@@ -32,8 +32,10 @@ import argparse
 from pathlib import Path
 from importlib.metadata import version, PackageNotFoundError
 
-from PyQt5.QtWidgets import (QApplication, QMainWindow, QDockWidget, QWidget,
-                             QMessageBox, QShortcut, QGraphicsView)
+from PyQt5.QtWidgets import (
+    QApplication, QMainWindow, QDockWidget, QMessageBox, QShortcut,
+    QGraphicsView,
+)
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtCore import Qt, QTimer
 
